@@ -1,0 +1,841 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Capstone Grid Rover Demo (Dynamic Vector Field + Temporal ROI)</title>
+  <style>
+    :root{
+      --bg:#0b1020;
+      --panel:#121a33;
+      --panel2:#0f1730;
+      --text:#e8eeff;
+      --muted:#9db0ff;
+      --gridline:rgba(255,255,255,0.10);
+      --shadow: 0 8px 20px rgba(0,0,0,0.35);
+      --radius: 14px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      --sans: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+    }
+    html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); }
+    .wrap{
+      display:flex; gap:16px; padding:16px; box-sizing:border-box;
+      height: 100%;
+    }
+    .left{
+      flex: 0 0 360px;
+      background: linear-gradient(180deg, var(--panel), var(--panel2));
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 14px 14px 12px;
+      overflow:auto;
+    }
+    .right{
+      flex: 1;
+      min-width: 360px;
+      background: linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.03));
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      display:flex;
+      align-items:stretch;
+      justify-content:center;
+      padding: 10px;
+      overflow:hidden;
+    }
+    h1{
+      font-size: 16px; margin: 4px 0 10px; font-weight: 700;
+      letter-spacing: 0.2px;
+    }
+    h2{
+      font-size: 13px; margin: 14px 0 8px; font-weight: 650; color: var(--muted);
+      text-transform: uppercase; letter-spacing: .12em;
+    }
+    .desc{
+      font-size: 12.5px; line-height: 1.45;
+      color: rgba(232,238,255,0.9);
+      margin-bottom: 10px;
+    }
+    .row{ display:flex; gap:8px; align-items:center; margin: 8px 0; }
+    .row label{ flex: 1; font-size: 12.5px; color: rgba(232,238,255,0.88); }
+    .row output{ font-family: var(--mono); font-size: 12px; color: rgba(232,238,255,0.95); min-width: 48px; text-align:right; }
+    input[type="range"]{ width: 100%; }
+    button{
+      background: rgba(255,255,255,0.08);
+      color: var(--text);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 12px;
+      padding: 9px 10px;
+      font-weight: 650;
+      cursor:pointer;
+      transition: transform .05s ease, background .2s ease, border-color .2s ease;
+    }
+    button:hover{ background: rgba(255,255,255,0.12); border-color: rgba(255,255,255,0.18); }
+    button:active{ transform: translateY(1px); }
+    .btnrow{ display:flex; gap:8px; flex-wrap:wrap; margin-top: 8px; }
+    .pill{
+      font-family: var(--mono);
+      font-size: 11.5px;
+      border: 1px solid rgba(255,255,255,0.12);
+      padding: 6px 8px;
+      border-radius: 999px;
+      color: rgba(232,238,255,0.90);
+      background: rgba(255,255,255,0.06);
+    }
+    .kbd{ font-family: var(--mono); background: rgba(255,255,255,0.10); border:1px solid rgba(255,255,255,0.16); border-radius: 8px; padding:2px 6px; }
+    .hint{ font-size: 12px; color: rgba(232,238,255,0.80); line-height:1.35; }
+    .small{ font-size: 11.5px; color: rgba(232,238,255,0.75); }
+    .filebox{
+      border: 1px dashed rgba(255,255,255,0.22);
+      border-radius: 12px;
+      padding: 10px;
+      background: rgba(0,0,0,0.12);
+    }
+    .error{
+      color: #ffb3b3;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      white-space: pre-wrap;
+      background: rgba(255,50,50,0.08);
+      border: 1px solid rgba(255,50,50,0.20);
+      padding: 8px;
+      border-radius: 12px;
+      display:none;
+    }
+    canvas{
+      border-radius: 12px;
+      background: rgba(0,0,0,0.20);
+      border: 1px solid rgba(255,255,255,0.10);
+      image-rendering: pixelated;
+    }
+    .legend{
+      display:grid;
+      grid-template-columns: 1fr auto;
+      gap: 6px 10px;
+      font-size: 12px;
+      align-items:center;
+    }
+    .swatch{ width: 12px; height: 12px; border-radius: 4px; border: 1px solid rgba(255,255,255,0.18); }
+    .divider{ height: 1px; background: rgba(255,255,255,0.08); margin: 12px 0; }
+    a { color: #b9c8ff; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="left">
+      <h1>Capstone Grid Rover Demo</h1>
+      <div class="desc">
+        A lightweight browser app that simulates <b>one rover</b> moving in a <b>discretized grid</b>
+        with a <b>time-varying vector field</b> (“currents”) and a <b>time-varying ROI scalar field</b>
+        (“targets / value map”). Designed as a starter scaffold for the
+        <span class="pill">10×10 tiles</span> + projected “currents” idea.
+      </div>
+
+      <h2>Run Control</h2>
+      <div class="btnrow">
+        <button id="btnPlay">▶ Play</button>
+        <button id="btnStep">Step</button>
+        <button id="btnReset">Reset</button>
+        <button id="btnExport">Export Log</button>
+      </div>
+
+      <div class="row">
+        <label for="timeSlider">Time</label>
+        <output id="timeOut">0.0</output>
+      </div>
+      <input id="timeSlider" type="range" min="0" max="60" value="0" step="0.01"/>
+
+      <div class="row">
+        <label for="speedSlider">Sim speed</label>
+        <output id="speedOut">1.0×</output>
+      </div>
+      <input id="speedSlider" type="range" min="0.1" max="6" value="1" step="0.1"/>
+
+      <div class="row">
+        <label for="cmdSlider">Command speed</label>
+        <output id="cmdOut">1.0</output>
+      </div>
+      <input id="cmdSlider" type="range" min="0" max="3" value="1" step="0.05"/>
+
+      <div class="row">
+        <label for="driftSlider">Drift gain</label>
+        <output id="driftOut">1.0</output>
+      </div>
+      <input id="driftSlider" type="range" min="0" max="3" value="1" step="0.05"/>
+
+      <h2>Rendering</h2>
+      <div class="row">
+        <label><input id="chkVectors" type="checkbox" checked/> Show vectors</label>
+        <label><input id="chkROI" type="checkbox" checked/> Show ROI heatmap</label>
+      </div>
+      <div class="row">
+        <label><input id="chkTrace" type="checkbox" checked/> Show rover trace</label>
+        <label><input id="chkAuto" type="checkbox"/> Autopilot (greedy ROI)</label>
+      </div>
+
+      <h2>Import a Temporal Tile Matrix</h2>
+      <div class="filebox">
+        <div class="hint">
+          Load a JSON that contains a <span class="pill">frames[]</span> time series where each frame has:
+          <span class="pill">vector[y][x]=[u,v]</span> and <span class="pill">roi[y][x]=0..1</span>.
+        </div>
+        <div class="row">
+          <input id="fileInput" type="file" accept="application/json"/>
+        </div>
+        <div class="row">
+          <label><input id="chkUseImported" type="checkbox"/> Use imported field (if loaded)</label>
+        </div>
+        <div class="small">
+          Tip: this demo ships with a <b>sample_env.json</b> in the same folder as this HTML in the provided sandbox.
+        </div>
+        <div id="errBox" class="error"></div>
+      </div>
+
+      <h2>Legend</h2>
+      <div class="legend">
+        <div>ROI value (low → high)</div>
+        <div style="display:flex; gap:6px;">
+          <div class="swatch" id="swLow" title="Low"></div>
+          <div class="swatch" id="swMid" title="Mid"></div>
+          <div class="swatch" id="swHigh" title="High"></div>
+        </div>
+        <div>Rover position</div><div class="swatch" style="background:#ffffff;"></div>
+        <div>Rover heading</div><div class="swatch" style="background:#ffffff; opacity:0.45;"></div>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="hint">
+        Controls:
+        <span class="kbd">↑</span><span class="kbd">↓</span><span class="kbd">←</span><span class="kbd">→</span>
+        to command the rover (while Autopilot is off).
+        The rover’s actual motion is <b>command + drift(current)</b>.
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="small">
+        This is intentionally “capstone-simple”: it models a discretized arena with projected,
+        time-varying environmental state (currents + targets), which is exactly the kind of logic
+        you want students to validate before physical runs.
+      </div>
+    </div>
+
+    <div class="right">
+      <canvas id="cv"></canvas>
+    </div>
+  </div>
+
+<script>
+(() => {
+  // -----------------------------
+  // Basic configuration
+  // -----------------------------
+  const state = {
+    gridN: 10,
+    tilePx: 56,
+    marginPx: 18,
+    t: 0,
+    dt: 1/60,
+    playing: false,
+    speed: 1.0,
+    cmdSpeed: 1.0,
+    driftGain: 1.0,
+    showVectors: true,
+    showROI: true,
+    showTrace: true,
+    autopilot: false,
+    // rover state in grid coordinates (0..N, 0..N)
+    rover: { x: 1.5, y: 1.5, vx: 0, vy: 0, heading: 0 },
+    trace: [],
+    // input
+    keys: { up:false, down:false, left:false, right:false },
+    // imported env
+    imported: null,
+    useImported: false
+  };
+
+  const ui = {
+    cv: document.getElementById('cv'),
+    btnPlay: document.getElementById('btnPlay'),
+    btnStep: document.getElementById('btnStep'),
+    btnReset: document.getElementById('btnReset'),
+    btnExport: document.getElementById('btnExport'),
+    timeSlider: document.getElementById('timeSlider'),
+    timeOut: document.getElementById('timeOut'),
+    speedSlider: document.getElementById('speedSlider'),
+    speedOut: document.getElementById('speedOut'),
+    cmdSlider: document.getElementById('cmdSlider'),
+    cmdOut: document.getElementById('cmdOut'),
+    driftSlider: document.getElementById('driftSlider'),
+    driftOut: document.getElementById('driftOut'),
+    chkVectors: document.getElementById('chkVectors'),
+    chkROI: document.getElementById('chkROI'),
+    chkTrace: document.getElementById('chkTrace'),
+    chkAuto: document.getElementById('chkAuto'),
+    fileInput: document.getElementById('fileInput'),
+    chkUseImported: document.getElementById('chkUseImported'),
+    errBox: document.getElementById('errBox'),
+    swLow: document.getElementById('swLow'),
+    swMid: document.getElementById('swMid'),
+    swHigh: document.getElementById('swHigh')
+  };
+
+  const ctx = ui.cv.getContext('2d');
+
+  // -----------------------------
+  // Helpers
+  // -----------------------------
+  function clamp(v, lo, hi){ return Math.max(lo, Math.min(hi, v)); }
+  function lerp(a,b,t){ return a + (b-a)*t; }
+  function norm2(x,y){ return Math.sqrt(x*x+y*y) + 1e-9; }
+  function wrap01(t){
+    t = t % 1;
+    return t < 0 ? t + 1 : t;
+  }
+
+  // Heatmap: simple blue->cyan->yellow->red ramp
+  function roiToColor(v){
+    v = clamp(v, 0, 1);
+    // 4-point gradient
+    const stops = [
+      {t:0.0, c:[  20,  40, 120]}, // deep blue
+      {t:0.35,c:[  40, 200, 220]}, // cyan
+      {t:0.70,c:[ 240, 220,  70]}, // yellow
+      {t:1.0, c:[ 240,  70,  70]}  // red
+    ];
+    let a = stops[0], b = stops[stops.length-1];
+    for(let i=0;i<stops.length-1;i++){
+      if(v >= stops[i].t && v <= stops[i+1].t){ a=stops[i]; b=stops[i+1]; break; }
+    }
+    const tt = (v - a.t)/(b.t - a.t + 1e-9);
+    const r = Math.round(lerp(a.c[0], b.c[0], tt));
+    const g = Math.round(lerp(a.c[1], b.c[1], tt));
+    const b2= Math.round(lerp(a.c[2], b.c[2], tt));
+    return `rgb(${r},${g},${b2})`;
+  }
+
+  function setLegend(){
+    ui.swLow.style.background = roiToColor(0.0);
+    ui.swMid.style.background = roiToColor(0.55);
+    ui.swHigh.style.background= roiToColor(1.0);
+  }
+  setLegend();
+
+  // Convert grid coords to canvas pixels
+  function gridToPx(x,y){
+    const m = state.marginPx;
+    return [m + x*state.tilePx, m + y*state.tilePx];
+  }
+
+  function resizeCanvas(){
+    // Fit canvas to available right panel size, while keeping square tiles
+    const parent = ui.cv.parentElement;
+    const rect = parent.getBoundingClientRect();
+    const targetW = Math.floor(rect.width - 22);
+    const targetH = Math.floor(rect.height - 22);
+
+    // pick tile size that fits
+    const m = state.marginPx;
+    const maxTilePxW = (targetW - 2*m) / state.gridN;
+    const maxTilePxH = (targetH - 2*m) / state.gridN;
+    state.tilePx = Math.max(28, Math.floor(Math.min(maxTilePxW, maxTilePxH)));
+    const W = Math.floor(2*m + state.gridN*state.tilePx);
+    const H = Math.floor(2*m + state.gridN*state.tilePx);
+    ui.cv.width = W;
+    ui.cv.height = H;
+  }
+
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+
+  // -----------------------------
+  // Environment fields
+  // -----------------------------
+  function sampleVectorProcedural(x, y, t){
+    // x,y in tile coordinates (0..N), continuous
+    const N = state.gridN;
+    // moving vortex center
+    const cx = (N/2) + (N/4)*Math.sin(0.2*t);
+    const cy = (N/2) + (N/4)*Math.cos(0.2*t);
+    const dx = x - cx;
+    const dy = y - cy;
+    const r2 = dx*dx + dy*dy + 0.6;
+    // swirl (perpendicular)
+    let u = -dy / r2;
+    let v =  dx / r2;
+    // traveling wave
+    u += 0.6*Math.sin(2*Math.PI*(y/N) + 0.8*t);
+    v += 0.6*Math.cos(2*Math.PI*(x/N) - 0.6*t);
+    return [u, v];
+  }
+
+  function sampleROIProcedural(x, y, t){
+    const N = state.gridN;
+    // moving gaussian target 1
+    const tx = (N*0.25) + (N*0.35)*Math.sin(0.15*t+0.7);
+    const ty = (N*0.75) + (N*0.35)*Math.cos(0.15*t+0.2);
+    const s1 = (N*0.18);
+    const ddx = x - tx;
+    const ddy = y - ty;
+    let val = Math.exp(-(ddx*ddx+ddy*ddy)/(2*s1*s1));
+    // moving gaussian target 2
+    const tx2 = (N*0.78) + (N*0.18)*Math.sin(0.08*t+1.3);
+    const ty2 = (N*0.22) + (N*0.18)*Math.cos(0.08*t+2.1);
+    const s2 = (N*0.14);
+    const ddx2 = x - tx2;
+    const ddy2 = y - ty2;
+    val += 0.65*Math.exp(-(ddx2*ddx2+ddy2*ddy2)/(2*s2*s2));
+    return Math.min(1.0, val);
+  }
+
+  function getImportedFrame(t){
+    if(!state.imported) return null;
+    const {meta, frames} = state.imported;
+    const dt = meta.dt ?? 0.1;
+    const wrap = meta.wrap ?? true;
+    const maxT = dt*(frames.length-1);
+    let tt = t;
+    if(wrap && maxT > 0) tt = ((t % (maxT+dt)) + (maxT+dt)) % (maxT+dt);
+    tt = clamp(tt, 0, maxT);
+
+    const idx = Math.floor(tt / dt);
+    const idx2 = Math.min(frames.length-1, idx+1);
+    const a = frames[idx];
+    const b = frames[idx2];
+    const alpha = (tt - idx*dt) / (dt + 1e-9);
+    return {a,b,alpha};
+  }
+
+  function sampleVectorImported(x, y, t){
+    const fr = getImportedFrame(t);
+    if(!fr) return sampleVectorProcedural(x,y,t);
+    const N = state.gridN;
+    // nearest tile center sampling (simple + stable)
+    const xi = clamp(Math.floor(x), 0, N-1);
+    const yi = clamp(Math.floor(y), 0, N-1);
+    const va = fr.a.vector[yi][xi];
+    const vb = fr.b.vector[yi][xi];
+    return [lerp(va[0], vb[0], fr.alpha), lerp(va[1], vb[1], fr.alpha)];
+  }
+
+  function sampleROIImported(x, y, t){
+    const fr = getImportedFrame(t);
+    if(!fr) return sampleROIProcedural(x,y,t);
+    const N = state.gridN;
+    const xi = clamp(Math.floor(x), 0, N-1);
+    const yi = clamp(Math.floor(y), 0, N-1);
+    const ra = fr.a.roi[yi][xi];
+    const rb = fr.b.roi[yi][xi];
+    return lerp(ra, rb, fr.alpha);
+  }
+
+  function sampleVector(x,y,t){
+    if(state.useImported && state.imported) return sampleVectorImported(x,y,t);
+    return sampleVectorProcedural(x,y,t);
+  }
+  function sampleROI(x,y,t){
+    if(state.useImported && state.imported) return sampleROIImported(x,y,t);
+    return sampleROIProcedural(x,y,t);
+  }
+
+  // -----------------------------
+  // Rover control
+  // -----------------------------
+  function computeManualCommand(){
+    let cx = 0, cy = 0;
+    if(state.keys.up) cy -= 1;
+    if(state.keys.down) cy += 1;
+    if(state.keys.left) cx -= 1;
+    if(state.keys.right) cx += 1;
+    const n = norm2(cx,cy);
+    return n > 0 ? [cx/n, cy/n] : [0,0];
+  }
+
+  function computeAutopilotCommand(){
+    // Greedy in ROI (tile neighborhood), with a mild penalty for high current magnitude.
+    const N = state.gridN;
+    const rx = state.rover.x, ry = state.rover.y;
+    const xi = clamp(Math.floor(rx), 0, N-1);
+    const yi = clamp(Math.floor(ry), 0, N-1);
+
+    const candidates = [
+      {dx:0, dy:0},
+      {dx:1, dy:0},
+      {dx:-1,dy:0},
+      {dx:0, dy:1},
+      {dx:0, dy:-1},
+      {dx:1, dy:1},
+      {dx:1, dy:-1},
+      {dx:-1,dy:1},
+      {dx:-1,dy:-1},
+    ];
+    let best = null;
+    for(const c of candidates){
+      const x2 = clamp(xi + c.dx + 0.5, 0.5, N-0.5);
+      const y2 = clamp(yi + c.dy + 0.5, 0.5, N-0.5);
+      const r = sampleROI(x2, y2, state.t);
+      const [u,v] = sampleVector(x2, y2, state.t);
+      const mag = Math.sqrt(u*u+v*v);
+      const score = r - 0.05*mag;
+      if(!best || score > best.score) best = {score, x2, y2};
+    }
+    const dx = best.x2 - rx;
+    const dy = best.y2 - ry;
+    const n = norm2(dx,dy);
+    if(n < 1e-6) return [0,0];
+    return [dx/n, dy/n];
+  }
+
+  // -----------------------------
+  // Simulation update
+  // -----------------------------
+  function reset(){
+    state.t = 0;
+    state.rover = { x: 1.5, y: 1.5, vx: 0, vy: 0, heading: 0 };
+    state.trace = [{t: state.t, x: state.rover.x, y: state.rover.y, roi: sampleROI(state.rover.x, state.rover.y, state.t)}];
+    ui.timeSlider.value = state.t;
+    updateUI();
+  }
+
+  function stepOne(dt){
+    const r = state.rover;
+
+    // command direction
+    const cmdDir = state.autopilot ? computeAutopilotCommand() : computeManualCommand();
+    const cmdVx = cmdDir[0] * state.cmdSpeed;
+    const cmdVy = cmdDir[1] * state.cmdSpeed;
+
+    // drift at rover position
+    const [u,v] = sampleVector(r.x, r.y, state.t);
+    const driftVx = state.driftGain * u;
+    const driftVy = state.driftGain * v;
+
+    // simple kinematic integration
+    r.vx = cmdVx + driftVx;
+    r.vy = cmdVy + driftVy;
+    r.x += r.vx * dt;
+    r.y += r.vy * dt;
+
+    // bounce off walls
+    const N = state.gridN;
+    if(r.x < 0.2){ r.x = 0.2; r.vx *= -0.25; }
+    if(r.y < 0.2){ r.y = 0.2; r.vy *= -0.25; }
+    if(r.x > N-0.2){ r.x = N-0.2; r.vx *= -0.25; }
+    if(r.y > N-0.2){ r.y = N-0.2; r.vy *= -0.25; }
+
+    // heading (for drawing)
+    if(Math.abs(r.vx)+Math.abs(r.vy) > 1e-6) r.heading = Math.atan2(r.vy, r.vx);
+
+    state.t += dt;
+    const roi = sampleROI(r.x, r.y, state.t);
+    state.trace.push({t: state.t, x: r.x, y: r.y, roi});
+    // keep trace bounded
+    if(state.trace.length > 5000) state.trace.shift();
+
+    // time slider range (for imported env, set to max)
+    if(state.imported && state.useImported){
+      const maxT = (state.imported.meta.dt ?? 0.1) * (state.imported.frames.length-1);
+      ui.timeSlider.max = Math.max(10, maxT);
+    } else {
+      ui.timeSlider.max = 60;
+    }
+  }
+
+  // -----------------------------
+  // Drawing
+  // -----------------------------
+  function drawArrow(x1,y1,x2,y2){
+    const head = 6;
+    const dx = x2-x1, dy = y2-y1;
+    const ang = Math.atan2(dy, dx);
+    ctx.beginPath();
+    ctx.moveTo(x1,y1);
+    ctx.lineTo(x2,y2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - head*Math.cos(ang - Math.PI/7), y2 - head*Math.sin(ang - Math.PI/7));
+    ctx.lineTo(x2 - head*Math.cos(ang + Math.PI/7), y2 - head*Math.sin(ang + Math.PI/7));
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function render(){
+    const N = state.gridN;
+    const m = state.marginPx;
+    const W = ui.cv.width;
+    const H = ui.cv.height;
+
+    // background
+    ctx.clearRect(0,0,W,H);
+
+    // ROI tiles
+    for(let y=0;y<N;y++){
+      for(let x=0;x<N;x++){
+        const x0 = m + x*state.tilePx;
+        const y0 = m + y*state.tilePx;
+        if(state.showROI){
+          const roi = sampleROI(x+0.5, y+0.5, state.t);
+          ctx.fillStyle = roiToColor(roi);
+          ctx.globalAlpha = 0.85;
+          ctx.fillRect(x0, y0, state.tilePx, state.tilePx);
+          ctx.globalAlpha = 1.0;
+        } else {
+          ctx.fillStyle = 'rgba(0,0,0,0.18)';
+          ctx.fillRect(x0, y0, state.tilePx, state.tilePx);
+        }
+
+        // gridlines
+        ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--gridline');
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x0, y0, state.tilePx, state.tilePx);
+      }
+    }
+
+    // Vectors
+    if(state.showVectors){
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.lineWidth = 1.25;
+      for(let y=0;y<N;y++){
+        for(let x=0;x<N;x++){
+          const [u,v] = sampleVector(x+0.5, y+0.5, state.t);
+          const mag = Math.sqrt(u*u+v*v);
+          // scale arrow length in pixels
+          const maxLen = state.tilePx*0.38;
+          const len = Math.min(maxLen, maxLen*mag/2.0);
+          const nx = u/(mag+1e-9);
+          const ny = v/(mag+1e-9);
+          const cx = m + (x+0.5)*state.tilePx;
+          const cy = m + (y+0.5)*state.tilePx;
+          drawArrow(cx, cy, cx + nx*len, cy + ny*len);
+        }
+      }
+      ctx.restore();
+    }
+
+    // Rover trace
+    if(state.showTrace && state.trace.length > 2){
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for(let i=0;i<state.trace.length;i++){
+        const p = state.trace[i];
+        const [px,py] = gridToPx(p.x, p.y);
+        if(i===0) ctx.moveTo(px,py);
+        else ctx.lineTo(px,py);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Rover
+    const [rx,ry] = gridToPx(state.rover.x, state.rover.y);
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,255,255,0.95)';
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(rx, ry, Math.max(6, state.tilePx*0.16), 0, Math.PI*2);
+    ctx.fill();
+    ctx.stroke();
+
+    // heading
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.lineWidth = 2;
+    const len = state.tilePx*0.42;
+    const hx = rx + len*Math.cos(state.rover.heading);
+    const hy = ry + len*Math.sin(state.rover.heading);
+    drawArrow(rx, ry, hx, hy);
+
+    ctx.restore();
+
+    // HUD text
+    ctx.save();
+    ctx.font = '12px ' + getComputedStyle(document.documentElement).getPropertyValue('--mono');
+    ctx.fillStyle = 'rgba(232,238,255,0.92)';
+    const roi = sampleROI(state.rover.x, state.rover.y, state.t);
+    const [u,v] = sampleVector(state.rover.x, state.rover.y, state.t);
+    ctx.fillText(`t=${state.t.toFixed(2)}  rover=(${state.rover.x.toFixed(2)},${state.rover.y.toFixed(2)})  roi=${roi.toFixed(3)}  current=(${u.toFixed(2)},${v.toFixed(2)})`, m, 14);
+    ctx.restore();
+  }
+
+  // -----------------------------
+  // UI wiring
+  // -----------------------------
+  function updateUI(){
+    ui.timeOut.textContent = state.t.toFixed(2);
+    ui.speedOut.textContent = state.speed.toFixed(1) + '×';
+    ui.cmdOut.textContent = state.cmdSpeed.toFixed(2);
+    ui.driftOut.textContent = state.driftGain.toFixed(2);
+    ui.chkVectors.checked = state.showVectors;
+    ui.chkROI.checked = state.showROI;
+    ui.chkTrace.checked = state.showTrace;
+    ui.chkAuto.checked = state.autopilot;
+    ui.chkUseImported.checked = state.useImported;
+    ui.btnPlay.textContent = state.playing ? '⏸ Pause' : '▶ Play';
+  }
+
+  ui.btnPlay.addEventListener('click', () => {
+    state.playing = !state.playing;
+    updateUI();
+  });
+
+  ui.btnStep.addEventListener('click', () => {
+    stepOne(state.dt * state.speed);
+    ui.timeSlider.value = state.t;
+    updateUI();
+    render();
+  });
+
+  ui.btnReset.addEventListener('click', () => {
+    reset();
+    render();
+  });
+
+  ui.btnExport.addEventListener('click', () => {
+    const payload = {
+      meta: {
+        exportedAt: new Date().toISOString(),
+        gridN: state.gridN,
+        dt: state.dt,
+        speed: state.speed,
+        cmdSpeed: state.cmdSpeed,
+        driftGain: state.driftGain,
+        autopilot: state.autopilot,
+        useImported: state.useImported,
+        importedName: state.imported?.meta?.name ?? null
+      },
+      trace: state.trace
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {type: 'application/json'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'rover_trace_log.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  });
+
+  ui.timeSlider.addEventListener('input', () => {
+    const t = parseFloat(ui.timeSlider.value);
+    state.t = t;
+    // snap rover is not rewound (kept as-is). For rewind, hit Reset.
+    updateUI();
+    render();
+  });
+
+  ui.speedSlider.addEventListener('input', () => {
+    state.speed = parseFloat(ui.speedSlider.value);
+    updateUI();
+  });
+
+  ui.cmdSlider.addEventListener('input', () => {
+    state.cmdSpeed = parseFloat(ui.cmdSlider.value);
+    updateUI();
+  });
+
+  ui.driftSlider.addEventListener('input', () => {
+    state.driftGain = parseFloat(ui.driftSlider.value);
+    updateUI();
+  });
+
+  ui.chkVectors.addEventListener('change', () => { state.showVectors = ui.chkVectors.checked; render(); });
+  ui.chkROI.addEventListener('change', () => { state.showROI = ui.chkROI.checked; render(); });
+  ui.chkTrace.addEventListener('change', () => { state.showTrace = ui.chkTrace.checked; render(); });
+  ui.chkAuto.addEventListener('change', () => { state.autopilot = ui.chkAuto.checked; });
+  ui.chkUseImported.addEventListener('change', () => { state.useImported = ui.chkUseImported.checked; render(); updateUI(); });
+
+  // keyboard
+  window.addEventListener('keydown', (e) => {
+    if(e.key === 'ArrowUp'){ state.keys.up=true; e.preventDefault(); }
+    if(e.key === 'ArrowDown'){ state.keys.down=true; e.preventDefault(); }
+    if(e.key === 'ArrowLeft'){ state.keys.left=true; e.preventDefault(); }
+    if(e.key === 'ArrowRight'){ state.keys.right=true; e.preventDefault(); }
+  });
+  window.addEventListener('keyup', (e) => {
+    if(e.key === 'ArrowUp'){ state.keys.up=false; e.preventDefault(); }
+    if(e.key === 'ArrowDown'){ state.keys.down=false; e.preventDefault(); }
+    if(e.key === 'ArrowLeft'){ state.keys.left=false; e.preventDefault(); }
+    if(e.key === 'ArrowRight'){ state.keys.right=false; e.preventDefault(); }
+  });
+
+  // file import
+  function showError(msg){
+    ui.errBox.style.display = 'block';
+    ui.errBox.textContent = msg;
+  }
+  function clearError(){
+    ui.errBox.style.display = 'none';
+    ui.errBox.textContent = '';
+  }
+
+  function validateImported(obj){
+    if(!obj || typeof obj !== 'object') throw new Error('JSON root must be an object.');
+    if(!obj.frames || !Array.isArray(obj.frames) || obj.frames.length < 2) throw new Error('Expected "frames" to be an array with length >= 2.');
+    const meta = obj.meta || {};
+    const N = meta.gridSize ?? state.gridN;
+    if(N !== state.gridN){
+      // For simplicity, this demo expects 10x10 like the capstone, but you can adapt it.
+      throw new Error(`This demo is currently set to gridN=${state.gridN}. Your file has meta.gridSize=${N}. Edit the code to support dynamic resizing, or regenerate the file as ${state.gridN}.`);
+    }
+    // spot-check first frame shape
+    const f0 = obj.frames[0];
+    if(!f0.vector || !f0.roi) throw new Error('Each frame must contain "vector" and "roi".');
+    if(f0.vector.length !== N || f0.roi.length !== N) throw new Error(`Frame arrays must have length N=${N} in the y dimension.`);
+    if(f0.vector[0].length !== N || f0.roi[0].length !== N) throw new Error(`Frame arrays must have length N=${N} in the x dimension.`);
+    const v00 = f0.vector[0][0];
+    if(!Array.isArray(v00) || v00.length !== 2) throw new Error('vector[y][x] must be [u,v].');
+    const r00 = f0.roi[0][0];
+    if(typeof r00 !== 'number') throw new Error('roi[y][x] must be a number.');
+    return true;
+  }
+
+  ui.fileInput.addEventListener('change', async () => {
+    clearError();
+    const f = ui.fileInput.files?.[0];
+    if(!f) return;
+    try{
+      const text = await f.text();
+      const obj = JSON.parse(text);
+      validateImported(obj);
+      state.imported = obj;
+      state.useImported = true;
+      ui.chkUseImported.checked = true;
+      // lock in a max time based on imported data
+      const maxT = (obj.meta?.dt ?? 0.1) * (obj.frames.length-1);
+      ui.timeSlider.max = Math.max(10, maxT);
+      render();
+      updateUI();
+    } catch(err){
+      showError(String(err?.message ?? err));
+    }
+  });
+
+  // -----------------------------
+  // Main loop
+  // -----------------------------
+  function tick(){
+    if(state.playing){
+      stepOne(state.dt * state.speed);
+      ui.timeSlider.value = state.t;
+      updateUI();
+    }
+    render();
+    requestAnimationFrame(tick);
+  }
+
+  reset();
+  updateUI();
+  tick();
+})();
+</script>
+</body>
+</html>
